@@ -23,6 +23,8 @@ container:
 
 Pulling it needs a job-level credential; there is no runner-wide login. See [Consumers](docs/consumers.md) for the GitHub-hosted and Forgejo snippets and the package access grants.
 
+This repository owns only the shared base. A project that needs extra system packages, another browser channel or its own harness binaries publishes a companion image in its own repository `FROM` this digest; see [Consumers](docs/consumers.md#project-specific-test-images).
+
 Immediately after checkout and before installing dependencies, run `check-playwright "$resolved_playwright_core_version"`. Supply the exact version selected by the job's importer/dependency chain in its frozen lockfile, not the `package.json` range or the first version found in a multi-importer lockfile. The guard reads the same version embedded in the image label; it needs no Docker socket. An unresolved or ambiguous version must fail in the consumer's resolver. On mismatch, move to a reviewed matching digest or rebuild from the version in the lockfile. Do not run `playwright install` in the job to hide a mismatch. Retain the earlier digest for rollback.
 
 ## Maintainers

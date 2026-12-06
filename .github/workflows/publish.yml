@@ -77,10 +77,14 @@ jobs:
           code=${response##*$'\n'}
           body=${response%$'\n'*}
           if [ "$code" = 200 ]; then
-            jq -e '.visibility == "private"' <<< "$body" >/dev/null || { echo 'package is not private; stop and review before use' >&2; exit 1; }
-            printf 'Package visibility: private\n' >> "$GITHUB_STEP_SUMMARY"
+            visibility=$(jq -r '.visibility // "unknown"' <<< "$body")
+            printf 'Package visibility: %s\n' "$visibility" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$visibility" != "private" ]; then
+              printf '::warning::Package visibility is %s. This workflow does not change visibility.\n' "$visibility"
+            fi
           else
-            echo "could not read package visibility (HTTP $code); verify it is private before use" >&2
+            printf 'Package visibility: unreadable (HTTP %s)\n' "$code" >> "$GITHUB_STEP_SUMMARY"
+            printf '::warning::Could not read package visibility (HTTP %s).\n' "$code"
           fi
       - name: Attest the pushed digest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4

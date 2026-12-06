@@ -104,3 +104,22 @@ Both commands need no network and no Docker socket.
 
 Install project dependencies as usual; the image only removes the per-job
 browser and OS-package installs.
+
+## Project-specific test images
+
+This repository owns only the shared base. A project that needs extra system
+packages, a different browser channel or its own harness binaries should build
+and publish a **companion image in the project's own repository**, pinned to
+this base by digest:
+
+```dockerfile
+FROM ghcr.io/butshouldwe/ci-browser@sha256:<published-digest>
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends <packages> \
+ && rm -rf /var/lib/apt/lists/*
+```
+
+Rebuild the companion when the base digest moves, and keep the companion's
+registry visibility and access grants under the project that owns it. Do not add
+project-specific tooling here: every layer added to this base is paid for by
+every consuming project and every pull.
