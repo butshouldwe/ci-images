@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo 'Usage: check-playwright <resolved playwright-core version from the frozen lockfile>' >&2
+    exit 2
+fi
+marker=/usr/local/share/ci-browser/playwright-version
+if ! IFS= read -r image_version < "$marker" || [ -z "$image_version" ]; then
+    echo 'ci-browser: missing or empty Playwright image marker' >&2
+    exit 2
+fi
+if [ "$image_version" != "$1" ]; then
+    printf 'ci-browser: playwright-core=%s, image=%s; use a matching digest or rebuild from ci-images: docker build --platform linux/amd64 --build-arg PLAYWRIGHT_VERSION=<locked-version> -t ci-browser:local .\n' "$1" "$image_version" >&2
+    exit 1
+fi
+printf 'ci-browser: playwright-core=%s matches image\n' "$image_version"

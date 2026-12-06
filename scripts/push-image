@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+local_image=${1:?expected local image}
+image=${2:?expected GHCR repository}
+version=$(docker image inspect --format '{{index .Config.Labels "io.github.butshouldwe.playwright.version"}}' "$local_image")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+ref="$image:playwright-$version"
+printf '%s' "${GHCR_TOKEN:?}" | docker login ghcr.io -u "${GITHUB_ACTOR:?}" --password-stdin
+unset GHCR_TOKEN
+# Keep the Docker login for the following attestation step on the ephemeral runner.
+docker tag "$local_image" "$ref"
+log=$(docker push "$ref")
+printf '%s\n' "$log"
+digest=$(awk '$2 == "digest:" {print $3}' <<< "$log")
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+manifest=$(docker buildx imagetools inspect --raw "$image@$digest")
+# Confirm actual served media types; older Docker cannot pull zstd layers.
+jq -e '(.mediaType == "application/vnd.docker.distribution.manifest.v2+json" or .mediaType == "application/vnd.oci.image.manifest.v1+json") and
+  (.layers | length > 0 and all(.[]; .mediaType == "application/vnd.docker.image.rootfs.diff.tar.gzip" or .mediaType == "application/vnd.oci.image.layer.v1.tar+gzip"))' <<< "$manifest" >/dev/null
+printf 'Verified gzip manifest %s@%s\n' "$image" "$digest"
+printf 'digest=%s\n' "$digest" >> "${GITHUB_OUTPUT:?}"

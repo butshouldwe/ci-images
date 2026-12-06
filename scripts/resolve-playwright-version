@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+'use strict';
+// Print the single playwright-core version resolved by a frozen pnpm lockfile.
+// Fails closed when the file has no resolution or more than one, so a consumer
+// never compares a guessed version against the image marker.
+const fs = require('node:fs');
+
+const path = process.argv[2] || 'pnpm-lock.yaml';
+let text;
+try {
+  text = fs.readFileSync(path, 'utf8');
+} catch (error) {
+  console.error(`resolve-playwright-version: cannot read ${path}: ${error.message}`);
+  process.exit(2);
+}
+
+// pnpm lockfile v9 lists resolutions as "  playwright-core@<version>:" in both
+// the packages and snapshots sections. Deduplicate; any two distinct versions
+// mean the workspace has a conflict the image cannot satisfy.
+const versions = new Set();
+for (const match of text.matchAll(/^\s+playwright-core@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?):(?:\s+\{\})?\s*$/gm)) {
+  versions.add(match[1]);
+}
+
+if (versions.size === 0) {
+  console.error(`resolve-playwright-version: no playwright-core resolution in ${path}`);
+  process.exit(1);
+}
+if (versions.size > 1) {
+  console.error(`resolve-playwright-version: ambiguous playwright-core resolutions in ${path}: ${[...versions].sort().join(', ')}`);
+  process.exit(1);
+}
+process.stdout.write(`${[...versions][0]}\n`);

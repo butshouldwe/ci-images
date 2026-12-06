@@ -1,0 +1,5 @@
+**
+!Dockerfile
+!scripts/
+!scripts/check-playwright
+!scripts/resolve-playwright-version

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:?Usage: bash scripts/test-image IMAGE [PLAYWRIGHT_VERSION]}
+expected=${2:-$(awk -F= '/^ARG PLAYWRIGHT_VERSION=/{print $2}' Dockerfile)}
+[[ "$expected" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+label=$(docker image inspect --format '{{index .Config.Labels "io.github.butshouldwe.playwright.version"}}' "$image")
+[[ "$label" == "$expected" ]] || { printf 'bad image label: expected %s, got %s\n' "$expected" "$label" >&2; exit 1; }
+browser_label=$(docker image inspect --format '{{index .Config.Labels "io.github.butshouldwe.playwright.browser"}}' "$image")
+[[ "$browser_label" == chromium-headless-shell ]] || { printf 'bad browser label: got %s\n' "$browser_label" >&2; exit 1; }
+base_label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.base.digest"}}' "$image")
+[[ "$base_label" =~ ^sha256:[a-f0-9]{64}$ ]] || { printf 'bad base digest label: got %s\n' "$base_label" >&2; exit 1; }
+
+node_version=$(docker run --rm --network none "$image" node --version)
+[[ "$node_version" == v26.* ]]
+echo "Node: $node_version"
+pnpm_version=$(docker run --rm --network none --user node "$image" pnpm --version)
+[[ "$pnpm_version" == 12.6.0 ]]
+echo "pnpm (offline, non-root): $pnpm_version"
+project_pnpm_version=$(docker run --rm --network none --user node "$image" timeout -k 2s 8s sh -ec '
+    cd "$(mktemp -d)"
+    printf "%s\n" "{\"packageManager\":\"pnpm@12.6.0\"}" > package.json
+    pnpm --version
+')
+[[ "$project_pnpm_version" == 12.6.0 ]]
+echo "pnpm (offline, repository pin): $project_pnpm_version"
+
+docker run --rm --network none "$image" check-playwright "$expected"
+skew=0.0.0
+rc=0
+output=$(docker run --rm --network none "$image" check-playwright "$skew" 2>&1) || rc=$?
+if [[ $rc != 1 || "$output" != *"playwright-core=$skew, image=$expected; use a matching digest or rebuild"* ]]; then
+    printf 'version-skew must fail with the mismatch diagnostic; exit=%s: %s\n' "$rc" "$output" >&2
+    exit 1
+fi
+printf 'Expected version-skew rejection (exit %s): %s\n' "$rc" "$output"
+
+fixtures=$(mktemp -d)
+trap 'rm -rf "$fixtures"' EXIT
+printf 'lockfileVersion: 9.0\npackages:\n\n  playwright-core@1.62.1: {}\n' > "$fixtures/one.yaml"
+printf 'lockfileVersion: 9.0\npackages:\n\n  playwright-core@1.61.0: {}\n  playwright-core@1.62.1: {}\n' > "$fixtures/two.yaml"
+printf 'lockfileVersion: 9.0\npackages: {}\n' > "$fixtures/none.yaml"
+resolved=$(docker run --rm --network none --mount "type=bind,source=$fixtures,target=/fixtures,readonly" \
+    "$image" resolve-playwright-version /fixtures/one.yaml)
+[[ "$resolved" == "$expected" ]]
+echo "resolve-playwright-version: $resolved"
+for fixture in two none; do
+    rc=0
+    output=$(docker run --rm --network none --mount "type=bind,source=$fixtures,target=/fixtures,readonly" \
+        "$image" resolve-playwright-version "/fixtures/$fixture.yaml" 2>&1) || rc=$?
+    [[ $rc == 1 ]] || { printf 'resolve-playwright-version must reject %s; exit=%s: %s\n' "$fixture" "$rc" "$output" >&2; exit 1; }
+    printf 'Expected %s-lockfile rejection: %s\n' "$fixture" "$output"
+done
+
+docker run --rm --init --network none --shm-size=256m \
+    --mount "type=bind,source=$PWD/tests/smoke.cjs,target=/smoke.cjs,readonly" "$image" node /smoke.cjs
+docker image inspect --format 'Image {{.Id}}, local size {{.Size}} bytes' "$image"

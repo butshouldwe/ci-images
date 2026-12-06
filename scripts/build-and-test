@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:?Usage: bash scripts/build-and-test LOCAL_IMAGE_TAG}
+# Export a single Linux/amd64 image to the Docker image store, not a BuildKit
+# attestation index. The publish job tests these exact bytes before docker push.
+docker buildx build --platform linux/amd64 --provenance=false --load --progress=plain --tag "$image" .
+bash scripts/test-image "$image"
