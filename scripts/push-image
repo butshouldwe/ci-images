@@ -2,9 +2,15 @@
 set -euo pipefail
 local_image=${1:?expected local image}
 image=${2:?expected GHCR repository}
-version=$(docker image inspect --format '{{index .Config.Labels "io.github.butshouldwe.playwright.version"}}' "$local_image")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-ref="$image:playwright-$version"
+if [[ $image == ghcr.io/butshouldwe/ci-base ]]; then
+    title=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.title"}}' "$local_image")
+    [[ $title == ci-base ]]
+    ref="$image:trixie"
+else
+    version=$(docker image inspect --format '{{index .Config.Labels "io.github.butshouldwe.playwright.version"}}' "$local_image")
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    ref="$image:playwright-$version"
+fi
 printf '%s' "${GHCR_TOKEN:?}" | docker login ghcr.io -u "${GITHUB_ACTOR:?}" --password-stdin
 unset GHCR_TOKEN
 # Keep the Docker login for the following attestation step on the ephemeral runner.

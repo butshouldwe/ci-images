@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:?Usage: bash scripts/build-and-test-base LOCAL_IMAGE_TAG}
+# Load one manifest so the publish job can push exactly what the tests ran.
+docker buildx build --platform linux/amd64 --provenance=false --load --progress=plain \
+    --file images/ci-base/Dockerfile --tag "$image" scripts
+bash scripts/test-base-image "$image"
