@@ -1,6 +1,32 @@
-# Using ci-browser from a job
+# Using CI images from a job
 
-The image is a **private** GHCR package: `ghcr.io/butshouldwe/ci-browser`. Pin it
+## Using ci-base
+
+After publication, pin `ghcr.io/butshouldwe/ci-base@sha256:<published-digest>`.
+Keep the previous digest for rollback. Do not pin the moving `trixie` tag.
+For a private package, use the job credentials described below with read access
+to `ci-base`.
+
+Run the guard from your project directory after checkout. For example, with
+`"packageManager": "pnpm@11.19.0"` in `package.json`:
+
+```sh
+check-ci-base 11.19.0 0.9.26 3.13.5
+```
+
+The arguments are your expected pnpm, uv and managed Python versions. For
+`pnpm@12.6.0`, change the first argument to `12.6.0`. The guard checks the
+actual tools without downloading them. If they differ, use a matching image
+digest or rebuild. Install project dependencies as usual.
+
+Use `uv venv --python 3.13.5 --managed-python` for the exact interpreter.
+`python3` uses Debian's 3.13 release, which can differ at the patch level.
+For trusted browser tests that accept Debian Chromium, use `/usr/bin/chromium`.
+For Playwright's matching headless shell, use `ci-browser` instead.
+
+## Using ci-browser
+
+The GHCR package is `ghcr.io/butshouldwe/ci-browser`. Pin it
 by digest, not by the convenience tag.
 
 ```yaml
@@ -8,7 +34,7 @@ container:
   image: ghcr.io/butshouldwe/ci-browser@sha256:<published-digest>
 ```
 
-`container.credentials` is per job in both Forgejo Actions (runner v13 and later
+Public pulls need no credentials. For private pulls, `container.credentials` is per job in both Forgejo Actions (runner v13 and later
 removed the runner-wide `DOCKER_USERNAME`/`DOCKER_PASSWORD` fallback) and GitHub
 Actions. There is no runner-wide login to configure.
 

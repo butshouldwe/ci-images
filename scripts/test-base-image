@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:?Usage: bash scripts/test-base-image IMAGE}
+digest=$(awk -F@ '/^FROM docker.io\/library\/node:26-trixie@/{print $2}' images/ci-base/Dockerfile)
+[[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.base.digest"}}' "$image")
+[[ $label == "$digest" ]]
+
+docker run --rm --network none --user node -i "$image" bash -euo pipefail <<'TEST'
+[[ $(id -u) != 0 && $COREPACK_ENABLE_NETWORK == 0 ]]
+work=$(mktemp -d)
+cd "$work"
+node --version | grep -E '^v26\.'
+python3 --version | grep -E '^Python 3\.13\.'
+python3 -m venv env
+env/bin/python --version
+uv python list --only-installed --offline | grep -F '/opt/uv-python/cpython-3.13.5-'
+uv venv --python 3.13.5 --managed-python --offline managed
+managed/bin/python --version | grep -Fx 'Python 3.13.5'
+git lfs version
+gitleaks version | grep -Fx '8.30.1'
+chromium --version | grep -E '^Chromium [0-9]+'
+
+for pin in 11.19.0 12.6.0; do
+    printf '{"packageManager":"pnpm@%s"}\n' "$pin" > package.json
+    timeout 15s check-ci-base "$pin" 0.9.26 3.13.5
+done
+
+rc=0
+check-ci-base 11.19.0 0.9.26 3.13.5 2>error || rc=$?
+[[ $rc == 1 ]]
+grep -Fx 'pnpm: expected 11.19.0, got 12.6.0; use a matching image digest or rebuild' error
+TEST
+
+# Check the whole image, including directories that node cannot traverse.
+docker run --rm --network none "$image" sh -ec '
+    found=$(find / -xdev -iname "*widevine*" -print -quit)
+    test -z "$found" || { echo "Unexpected Widevine path: $found" >&2; exit 1; }
+'

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 3 ]]; then
+    echo 'Usage: check-ci-base PNPM_VERSION UV_VERSION PYTHON_VERSION' >&2
+    exit 2
+fi
+
+check() {
+    if [[ $2 != "$3" ]]; then
+        printf '%s: expected %s, got %s; use a matching image digest or rebuild\n' "$1" "$2" "$3" >&2
+        exit 1
+    fi
+    printf '%s %s\n' "$1" "$3"
+}
+
+pnpm_version=$(pnpm --version)
+check pnpm "$1" "$pnpm_version"
+uv_version=$(uv --version)
+check uv "$2" "${uv_version#uv }"
+python=$(uv python find --offline --managed-python 3.13)
+python_version=$("$python" --version)
+check Python "$3" "${python_version#Python }"
